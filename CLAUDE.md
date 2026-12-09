@@ -26,9 +26,20 @@ Base kernel from the spec:
 
 ## Working rule for Claude
 
-The team writes all implementation code. Claude does not write or fill in the
-filter, I/O, kernel or parallel code. Claude may explain concepts, review code the
-team wrote, point out bugs, and help with build setup, scripts structure and the report outline.
+The team writes all implementation code into the files themselves. Claude does not
+edit implementation files (`common/`, `sequential/`, `openmp/`, `mpi/`). When asked,
+Claude may show simple example code in chat with an explanation, review code the team
+wrote, point out bugs, and help with build setup, docs and the report outline.
+
+## README rule
+
+`README.md` documents everything done so far. Keep it current:
+- When the OpenMP version is done, fill in README section 5 (how rows are split, the
+  pragma, threads argument, sample output line), set its status to Done in the table at
+  the top, move its row in section 9 from "planned" to real, and add its times to section 11.
+- When the MPI version is done, do the same for README section 6 (partitioning, halo rows,
+  Scatterv/Gatherv, timing breakdown).
+- Any change to the CLI, build steps, file layout or design decisions must be reflected there too.
 
 ## Fixed design decisions
 
@@ -37,12 +48,12 @@ These hold for all three implementations, so their outputs must be byte-identica
 | Topic | Decision | Where |
 |---|---|---|
 | Language / build | C++17, CMake, MSVC (Visual Studio 18) on Windows | `CMakeLists.txt` |
-| Image format | Binary PGM (`P5`) in and out; `P6` PPM is accepted and converted to grayscale. Convert PNG/JPG with `scripts/convert.py`. No third-party C++ image library. | `common/image_io.*` |
-| Color | Grayscale only. RGB → gray uses `(299R + 587G + 114B) / 1000`. | `common/image_io.cpp` |
+| Image format | Input JPG/PNG/BMP via `stbi_load(..., 1)`; output always PNG via `stbi_write_png`. stb headers (public domain) live in `common/`; only `image_io.cpp` defines the `STB_*_IMPLEMENTATION` macros. WebP is not supported. | `common/image_io.*` |
+| Color | Grayscale only; stb converts on load (1 channel requested). | `common/image_io.cpp` |
 | Kernel (bonus) | Odd size `K >= 3`, radius `r = K/2`. Cross shape: `-1` on the center row and center column, center weight `4r`. `K = 3` gives exactly the spec kernel. Weights sum to 0, so flat regions give 0. | `common/kernel.*` |
 | Borders | Replicate the edge pixel (clamp coordinates into the image). | `common/convolve.h` |
 | Output mapping | `clamp(sum + 128, 0, 255)`. The +128 gives the mid-gray background seen in the spec's sample output. | `common/convolve.h` |
-| Timing | Time the filter stage only (plus communication for MPI). Image load/save is excluded. | each `main.cpp` |
+| Timing | `nowMs()` from `common/timer.h` (steady_clock, ms). Time the filter stage only (plus communication for MPI). Image load/save is excluded. | each `main.cpp` |
 
 `filterPixel()` in `common/convolve.h` is the only place the convolution math lives.
 Every implementation calls it; implementations differ only in how rows are divided.
@@ -50,29 +61,31 @@ Every implementation calls it; implementations differ only in how rows are divid
 ## Layout
 
 ```
-common/       image_io (PGM read/write), kernel (build K×K), convolve.h (filterPixel), timer.h
+common/       image_io (stb load/save), kernel (build K×K), convolve.h (filterPixel), timer.h (nowMs), stb headers
 sequential/   hpf_seq  – baseline and reference output
 openmp/       hpf_omp  – shared-memory threads
 mpi/          hpf_mpi  – distributed processes (built only if MPI is found)
-scripts/      convert.py (PNG/JPG <-> PGM), compare.py (pixel diff), run_all.ps1 (benchmark)
-data/input/   test images (PGM)
+scripts/      compare.py (pixel diff), run_all.ps1 (benchmark) – both still one-line stubs
+data/input/   input images (JPG/PNG/BMP)
 data/output/  results (git-ignored)
 report/       report and input/output screenshots
 ```
 
 ## Build and run
 
+CMake is the copy bundled with Visual Studio (not on PATH):
+`C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`.
+
 ```powershell
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Release
-python scripts\convert.py photo.jpg data\input\photo.pgm
-build\Release\hpf_seq.exe data\input\photo.pgm data\output\seq.pgm 3
-build\Release\hpf_omp.exe data\input\photo.pgm data\output\omp.pgm 3 8
-mpiexec -n 4 build\Release\hpf_mpi.exe data\input\photo.pgm data\output\mpi.pgm 3
-python scripts\compare.py data\output\seq.pgm data\output\omp.pgm
+cmake --build build --config Release --target hpf_seq
+build\Release\hpf_seq.exe data\input\dune.png data\output\seq.png 3
+build\Release\hpf_omp.exe data\input\dune.png data\output\omp.png 3 8
+mpiexec -n 4 build\Release\hpf_mpi.exe data\input\dune.png data\output\mpi.png 3
+python scripts\compare.py data\output\seq.png data\output\omp.png
 ```
 
-CLI for all three: `<input.pgm> <output.pgm> [kernel_size=3]`. `hpf_omp` takes an
+CLI for all three: `<input image> <output.png> [kernel_size=3]`. `hpf_omp` takes an
 optional 4th argument, the thread count. MPI takes its process count from `mpiexec -n`.
 
 MPI on Windows needs MS-MPI: both the runtime (`msmpisetup.exe`) and the SDK (`msmpisdk.msi`).
@@ -80,12 +93,11 @@ Without the SDK, CMake skips the `hpf_mpi` target with a warning.
 
 ## Implementation plans
 
-### 0. Shared code (`common/`) — status: not started
+### 0. Shared code (`common/`) — status: done
 
-Implement `loadImage`/`saveImage`, `makeHighPassKernel`, `filterPixel` and `Timer`
-first: every implementation depends on them.
+`loadImage`/`saveImage` (stb), `makeHighPassKernel`, `filterPixel`, `nowMs`.
 
-### 1. Sequential (`sequential/main.cpp`) — status: not started
+### 1. Sequential (`sequential/main.cpp`) — status: done
 
 1. Parse args, build kernel, load image.
 2. Allocate output of the same size.
@@ -103,7 +115,7 @@ This output is the reference that every other implementation is compared against
    - The loop variable `y` is private automatically; declare `x` inside the loop so it is private too.
    - No race: input is read-only, and each thread writes only its own output rows.
      No `critical`, `atomic` or reduction needed.
-3. Time with `omp_get_wtime()` or `Timer` around the parallel region only.
+3. Time with `omp_get_wtime()` or `nowMs()` around the parallel region only.
 4. Print `openmp WxH K=.. threads=.. time=.. ms` using `omp_get_max_threads()`.
 5. Experiments for the report:
    - Thread counts 1, 2, 4, 8 (up to the core count). Speedup = `T_seq / T_omp`.
@@ -150,7 +162,7 @@ and `-n` 1, 2, 3, 4, 8 (3 checks the uneven split).
 
 ### Benchmark and report
 
-`scripts\run_all.ps1 -Image data\input\<img>.pgm` runs every implementation over
+`scripts\run_all.ps1 -Image data\input\<img>.png` runs every implementation over
 kernel sizes 3, 5, 7 and worker counts 1, 2, 4, 8, and checks each result with `compare.py`.
 Use at least one large image (for example 4000×3000) so that compute dominates overhead.
 Report table: image size × K × workers → time and speedup for OpenMP and MPI.
