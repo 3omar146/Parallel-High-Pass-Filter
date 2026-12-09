@@ -80,12 +80,12 @@ Without the SDK, CMake skips the `hpf_mpi` target with a warning.
 
 ## Implementation plans
 
-### 0. Shared code (`common/`) — status: skeleton
+### 0. Shared code (`common/`) — status: not started
 
 Implement `loadImage`/`saveImage`, `makeHighPassKernel`, `filterPixel` and `Timer`
-first: every implementation depends on them. Each stub states what it must do.
+first: every implementation depends on them.
 
-### 1. Sequential (`sequential/main.cpp`) — status: skeleton
+### 1. Sequential (`sequential/main.cpp`) — status: not started
 
 1. Parse args, build kernel, load image.
 2. Allocate output of the same size.
@@ -96,7 +96,7 @@ first: every implementation depends on them. Each stub states what it must do.
 Acceptance: output looks like the spec sample (gray background, edges light/dark).
 This output is the reference that every other implementation is compared against.
 
-### 2. OpenMP (`openmp/main.cpp`) — status: skeleton
+### 2. OpenMP (`openmp/main.cpp`) — status: not started
 
 1. Same setup as sequential. If a 4th arg is given, call `omp_set_num_threads(n)`.
 2. Parallelize the **outer row loop** with `#pragma omp parallel for schedule(static)`.
@@ -114,7 +114,7 @@ This output is the reference that every other implementation is compared against
 
 Acceptance: `compare.py` reports 0 differing pixels against `hpf_seq` for K = 3, 5, 7 and every thread count.
 
-### 3. MPI (`mpi/main.cpp`) — status: skeleton
+### 3. MPI (`mpi/main.cpp`) — status: not started
 
 Row-block decomposition with halo rows. Rank 0 owns file I/O.
 
@@ -157,6 +157,7 @@ Report table: image size × K × workers → time and speedup for OpenMP and MPI
 
 ## Conventions
 
+- Every C++ file starts with a one-line comment describing it and uses `using namespace std;`.
 - Keep the convolution math only in `common/convolve.h`; never copy it into a `main.cpp`.
 - Any change to borders, kernel or output mapping must keep all three outputs identical.
 - Commits: author is the repo owner's git identity. Add no AI or Claude attribution
