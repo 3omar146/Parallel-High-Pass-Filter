@@ -13,7 +13,6 @@ target_include_directories(hpf_common PUBLIC common)
 add_executable(hpf_seq sequential/main.cpp)
 target_link_libraries(hpf_seq PRIVATE hpf_common)
 
-# MSVC's default /openmp is OpenMP 2.0; the LLVM runtime adds 3.0+ features such as collapse.
 if(MSVC)
   set(OpenMP_RUNTIME_MSVC llvm)
 endif()
