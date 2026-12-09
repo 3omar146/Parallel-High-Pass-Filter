@@ -1,30 +1,28 @@
-// Reads and writes grayscale PGM images.
+// Reads images (JPG, PNG, BMP, ...) as grayscale and writes PNG, using stb_image.
+#define _CRT_SECURE_NO_WARNINGS
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "image_io.h"
 
-#include <fstream>
 #include <stdexcept>
+
+#include "stb_image.h"
+#include "stb_image_write.h"
 
 using namespace std;
 
 Image loadImage(const string& path) {
-    ifstream file(path, ios::binary);
-    if (!file) throw runtime_error("cannot open " + path);
-
     Image image;
-    string format;
-    int maxValue;
-    file >> format >> image.width >> image.height >> maxValue;
-    file.get();
+    int channels;
+    unsigned char* data = stbi_load(path.c_str(), &image.width, &image.height, &channels, 1);
+    if (!data) throw runtime_error("cannot load " + path);
 
-    if (format != "P5" || maxValue != 255) throw runtime_error(path + " is not an 8-bit P5 PGM");
-
-    image.pixels.resize(image.width * image.height);
-    file.read((char*)image.pixels.data(), image.pixels.size());
+    image.pixels.assign(data, data + image.width * image.height);
+    stbi_image_free(data);
     return image;
 }
 
 void saveImage(const string& path, const Image& image) {
-    ofstream file(path, ios::binary);
-    file << "P5\n" << image.width << " " << image.height << "\n255\n";
-    file.write((const char*)image.pixels.data(), image.pixels.size());
+    if (!stbi_write_png(path.c_str(), image.width, image.height, 1, image.pixels.data(), image.width))
+        throw runtime_error("cannot save " + path);
 }
