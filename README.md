@@ -90,6 +90,10 @@ Parallel-High-Pass-Filter/
 ├── CMakeLists.txt          Build: hpf_common library + hpf_seq, hpf_omp, hpf_mpi
 ├── README.md               This file
 ├── CLAUDE.md               Implementation plans and design decisions
+├── run_app.bat / .ps1      Double-click launchers for the desktop GUI
+├── gui/
+│   ├── app.py              Desktop GUI: build, run, compare (section 13)
+│   └── requirements.txt    Python packages for the GUI
 ├── common/                 Code shared by all three implementations
 │   ├── image_io.h / .cpp   Image struct, loadImage, saveImage (via stb_image)
 │   ├── kernel.h / .cpp     Kernel struct, makeHighPassKernel(K)
@@ -332,3 +336,83 @@ Speedup = sequential time / parallel time.
 `common/stb_image.h` (v2.34) and `common/stb_image_write.h` (v1.19) by Sean Barrett,
 from <https://github.com/nothings/stb>, public domain. They are used for image file
 reading and writing only. All filtering code is our own.
+
+---
+
+## 13. Desktop GUI
+
+A native desktop app (Python + CustomTkinter) that builds the C++ project and runs the
+executables, so the whole flow works without the command line. It does no filtering itself:
+every result comes from `hpf_seq.exe`, `hpf_omp.exe` or `hpf_mpi.exe`.
+
+### Setup (once)
+
+Python 3.10 or newer, then:
+
+```powershell
+python -m pip install -r gui\requirements.txt
+```
+
+Visual Studio 2026 with C++ tools must be installed (section 7). The GUI finds the CMake
+bundled with Visual Studio by itself; nothing needs to be on PATH.
+
+### Launch
+
+Double-click **`run_app.bat`** in the project folder, or run either of these from the project folder:
+
+```powershell
+.\run_app.ps1
+```
+
+```powershell
+python gui\app.py
+```
+
+The window opens maximized.
+
+### Using it
+
+1. **Build Release** (toolbar) configures with
+   `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` and then builds each backend with
+   `cmake --build build --config Release --target <hpf_seq|hpf_omp|hpf_mpi>`.
+   Each target is built separately, so one unfinished backend does not stop the others.
+   The dot and text next to the button show the result. **Show log** opens the compiler
+   output, and the log opens by itself when a build or run fails.
+2. **Image**: **Upload Image…** opens the Windows file dialog (PNG, JPG, BMP). The dropdown
+   lists the images already in `data\input\`. The file name and resolution appear below it.
+3. **Backend**: Sequential, OpenMP or MPI. A backend is disabled, with the reason shown under
+   the control, when:
+   - its `main.cpp` has no `main()` yet ("not implemented"),
+   - its executable has not been built ("not built"),
+   - or, for MPI, MS-MPI is not installed.
+
+   If the source changed after the last build, the backend stays enabled and is marked
+   "out of date, rebuild". For OpenMP and MPI, set **Threads** / **Processes** with the
+   − / + stepper or by typing a number.
+4. **Kernel**: 3×3 to 11×11. The grid shows the exact weights from `makeHighPassKernel`.
+   Cells are shaded in the filter's output tones (0 = mid-gray, −1 darker, the center
+   lighter), the same scale as the result image.
+5. **Run** runs the selected backend. The output is saved to
+   `data\output\<image>_<backend>_k<K>[_n<workers>].png`.
+6. **Viewer**:
+   - **Side by side** shows input and output next to each other.
+   - **Wipe** shows one image: drag anywhere on it, or use ← / →, to slide the divider
+     between input and high-pass output.
+
+   Images are never scaled up. The caption shows the zoom (100% = real pixels).
+7. **Runs** (under the viewer) lists every run in the session: image, backend, kernel,
+   workers, time, and speedup against the latest Sequential run with the same image and
+   kernel. Use it for the report's timing comparison.
+8. **Status bar**: the last run's time (parsed from the `time=… ms` line the executable
+   prints, or `total=… ms` for MPI), resolution, backend, kernel and the output path.
+   **Save Output…** (toolbar) exports the current result anywhere as PNG, JPG or BMP.
+
+### Troubleshooting
+
+| Message | Fix |
+|---|---|
+| `Missing GUI packages` from `run_app` | `python -m pip install -r gui\requirements.txt` |
+| `CMake not found` | Install Visual Studio with "Desktop development with C++" |
+| Backend says "not built" | Click **Build Release** |
+| MPI says "MS-MPI not installed" | Install the MS-MPI runtime and SDK, then **Build Release** |
+| Run fails with `cannot load` | The image format is not supported (for example WebP); convert to PNG |

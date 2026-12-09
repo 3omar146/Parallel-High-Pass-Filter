@@ -66,6 +66,7 @@ sequential/   hpf_seq  – baseline and reference output
 openmp/       hpf_omp  – shared-memory threads
 mpi/          hpf_mpi  – distributed processes (built only if MPI is found)
 scripts/      compare.py (pixel diff), run_all.ps1 (benchmark) – both still one-line stubs
+gui/          app.py – desktop GUI (CustomTkinter) that builds and runs the executables; launch with run_app.bat
 data/input/   input images (JPG/PNG/BMP)
 data/output/  results (git-ignored)
 report/       report and input/output screenshots
