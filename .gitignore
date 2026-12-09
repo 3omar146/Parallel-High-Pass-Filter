@@ -1,0 +1,7 @@
+build/
+out/
+.vs/
+CMakeUserPresets.json
+__pycache__/
+data/output/*
+!data/output/.gitkeep
