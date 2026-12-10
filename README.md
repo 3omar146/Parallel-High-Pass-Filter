@@ -6,7 +6,7 @@ high-pass convolution filter. It is written three ways, so their run times can b
 | Implementation | Executable | Status |
 |---|---|---|
 | Sequential | `hpf_seq` | Done |
-| OpenMP (shared-memory threads) | `hpf_omp` | Not started |
+| OpenMP (shared-memory threads) | `hpf_omp` | Done |
 | MPI (distributed processes) | `hpf_mpi` | Not started |
 
 Bonus: the kernel size is dynamic (any odd size: 3×3, 5×5, 7×7, ...), not fixed at 3×3.
@@ -243,7 +243,58 @@ The OpenMP and MPI versions keep steps 1, 2 and 4 the same. They change only **h
 
 ## 5. OpenMP implementation (`openmp/main.cpp`)
 
-_Not implemented yet. This section will be filled in when the OpenMP version is done._
+Same algorithm as the sequential version. The only change is that the **rows are split among threads**.
+
+```
+hpf_omp <input image> <output.png> [kernel_size=3] [threads]
+```
+
+Steps:
+1. **Arguments.** Same as sequential, plus an optional 4th argument, the thread count.
+   If it is given, `omp_set_num_threads(n)` sets it (it must be ≥ 1). If it is left out,
+   OpenMP uses its default: one thread per logical core.
+2. **Setup.** Same as sequential: build the kernel, load the image, allocate the output.
+3. **Filter (timed).** The sequential double loop with one line added above it:
+   ```cpp
+   #pragma omp parallel for schedule(static)
+   for (int y = 0; y < input.height; y++) {
+       for (int x = 0; x < input.width; x++) {
+           output.pixels[y * input.width + x] =
+               filterPixel(input.pixels.data(), 0, input.width, input.height, kernel, x, y);
+       }
+   }
+   ```
+4. **Save and report.** Prints the thread count in addition to the sequential fields:
+   ```
+   openmp 1080x608 K=3 threads=8 time=1.64 ms
+   ```
+
+### How the rows are split
+
+- `parallel for` creates a team of threads and divides the iterations of the **outer
+  (row) loop** among them.
+- `schedule(static)` gives each thread **one contiguous block** of about `height / threads`
+  rows, decided once before the loop starts. Every row costs the same amount of work
+  (`width × K²` multiplications), so equal blocks already balance the load, and static
+  scheduling has no run-time overhead. With 4 threads and 608 rows: thread 0 gets rows
+  0–151, thread 1 rows 152–303, and so on. If the rows do not divide evenly, some
+  threads get one extra row.
+- The outer loop is parallelized, not the inner one: each thread gets a large chunk of
+  work, and the threads are created only once instead of once per row.
+
+### Why no locks are needed
+
+- `y` (the loop variable) is private to each thread automatically. `x` is declared inside
+  the loop, so it is private too.
+- `input`, `kernel` and `output` are **shared**. The input and the kernel are only read.
+- Each thread writes only the output pixels of its own rows, so no two threads ever
+  write the same memory. There is no race condition, so no `critical`, `atomic` or
+  `reduction` is needed.
+- Neighbor rows above and below a block are read straight from the shared input image,
+  so there are no seams at block edges. In MPI the same rows have to be sent as halo rows.
+
+Because the per-pixel math is still `filterPixel`, the output is **byte-identical** to the
+sequential output for every kernel size and thread count.
 
 ## 6. MPI implementation (`mpi/main.cpp`)
 
@@ -281,6 +332,19 @@ build everything. A target whose `main.cpp` has no `main()` yet fails with `LNK2
 
 Executables are written to `build\Release\`.
 
+**Alternative: MinGW-w64 (MSYS2) instead of Visual Studio.** Install CMake and Ninja
+with `pacman -S mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja`, put `C:\msys64\mingw64\bin`
+on PATH, then configure once with the Ninja Multi-Config generator (executables still go to `build\Release\`):
+```powershell
+cmake -S . -B build -G "Ninja Multi-Config"
+cmake --build build --config Release --target hpf_omp
+```
+The programs need the MinGW runtime DLLs (`libgomp-1.dll`, `libstdc++-6.dll`, ...) from
+`C:\msys64\mingw64\bin`, so that folder must be on PATH when running them. A PATH entry that
+points to a file rather than a folder (for example `...\WindowsApps\python.exe`) makes
+Windows stop searching for DLLs, and the program exits with code `0xC0000279` and prints
+nothing.
+
 ## 9. Run
 
 1. Put the input image in **`data\input\`** (JPG, PNG or BMP).
@@ -295,6 +359,9 @@ Executables are written to `build\Release\`.
    ```powershell
    build\Release\hpf_seq.exe data\input\dune.png data\output\seq_k5.png 5
    ```
+   ```powershell
+   build\Release\hpf_omp.exe data\input\dune.png data\output\omp_k3.png 3 8
+   ```
 3. Open the result:
    ```powershell
    start data\output\seq_k3.png
@@ -305,7 +372,7 @@ Executables are written to `build\Release\`.
 | Program | Arguments |
 |---|---|
 | `hpf_seq` | `<input> <output.png> [kernel_size=3]` |
-| `hpf_omp` | `<input> <output.png> [kernel_size=3] [threads]` (planned) |
+| `hpf_omp` | `<input> <output.png> [kernel_size=3] [threads=all cores]` |
 | `hpf_mpi` | `mpiexec -n <procs> hpf_mpi <input> <output.png> [kernel_size=3]` (planned) |
 
 The number of threads/processes and the image size are not hard-coded, as the project requires.
@@ -319,13 +386,34 @@ The number of threads/processes and the image size are not hard-coded, as the pr
 | Kernel size `4` | `error: kernel size must be odd and >= 3` |
 | Missing input file | `error: cannot load <path>` |
 | No arguments | Usage line |
-| OpenMP / MPI output vs sequential output | Identical pixels (once implemented) |
+| OpenMP output vs sequential output | 0 differing pixels: checked for K = 3, 5, 7 and 1, 2, 3, 4, 7, 8, 16 threads on both test images |
+| Thread count `0` | `error: thread count must be >= 1` |
+| MPI output vs sequential output | Identical pixels (once implemented) |
 
 ## 11. Results
 
 | Image | K | Sequential | OpenMP | MPI |
 |---|---|---|---|---|
 | dune.png 1080×608 | 3 | 11.4 ms | – | – |
+
+**OpenMP on `dune_large.png` (4320×2432, dune.png upscaled 4×).** Median of 5 runs, filter time only.
+Machine: Intel Core i7-13620H (10 cores, 16 logical processors), GCC 16.2 (MinGW-w64), `-O2`.
+Speedup = sequential time / OpenMP time.
+
+| K | Sequential | 1 thread | 2 threads | 4 threads | 8 threads | 16 threads |
+|---|---|---|---|---|---|---|
+| 3 | 82.5 ms | 83.4 ms (0.99×) | 42.7 ms (1.93×) | 24.4 ms (3.38×) | 18.8 ms (4.38×) | 14.8 ms (5.58×) |
+| 5 | 188.0 ms | 188.0 ms (1.00×) | 96.3 ms (1.95×) | 59.1 ms (3.18×) | 39.4 ms (4.77×) | 33.6 ms (5.60×) |
+| 7 | 337.8 ms | 340.4 ms (0.99×) | 174.0 ms (1.94×) | 103.0 ms (3.28×) | 71.2 ms (4.74×) | 51.2 ms (6.60×) |
+
+- 1 thread ≈ sequential: the OpenMP overhead is negligible.
+- 2 threads give almost the ideal 2×.
+- Past 4 threads the gain flattens. The i7-13620H has 6 performance cores and 4 slower
+  efficiency cores, and 16 logical processors come from hyper-threading, not extra cores.
+  With static scheduling, every thread gets the same number of rows, so the slowest core
+  decides the finish time. Memory bandwidth also starts to limit K = 3, which does little
+  math per byte read.
+- Larger kernels scale better (K = 7 reaches 6.6×) because each pixel does more computation per byte of memory read.
 
 For the report, use at least one large image (for example 4000×3000) so the computation
 outweighs the overhead, and compare thread/process counts 1, 2, 4 and 8.

@@ -1,0 +1,22 @@
+{
+    "version": "2.0.0",
+    "options": {
+        "env": { "PATH": "C:\\msys64\\mingw64\\bin;${env:PATH}" }
+    },
+    "tasks": [
+        {
+            "label": "Build hpf_seq",
+            "type": "shell",
+            "command": "cmake --build build --config Release --target hpf_seq",
+            "problemMatcher": ["$gcc"],
+            "group": "build"
+        },
+        {
+            "label": "Build hpf_omp",
+            "type": "shell",
+            "command": "cmake --build build --config Release --target hpf_omp",
+            "problemMatcher": ["$gcc"],
+            "group": { "kind": "build", "isDefault": true }
+        }
+    ]
+}

@@ -1,0 +1,53 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "OpenMP (hpf_omp)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/Release/hpf_omp.exe",
+            "args": ["${input:image}", "data/output/omp.png", "${input:kernel}", "${input:threads}"],
+            "cwd": "${workspaceFolder}",
+            "environment": [{ "name": "PATH", "value": "C:\\msys64\\mingw64\\bin;${env:PATH}" }],
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:\\msys64\\mingw64\\bin\\gdb.exe",
+            "externalConsole": false,
+            "preLaunchTask": "Build hpf_omp"
+        },
+        {
+            "name": "Sequential (hpf_seq)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/Release/hpf_seq.exe",
+            "args": ["${input:image}", "data/output/seq.png", "${input:kernel}"],
+            "cwd": "${workspaceFolder}",
+            "environment": [{ "name": "PATH", "value": "C:\\msys64\\mingw64\\bin;${env:PATH}" }],
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:\\msys64\\mingw64\\bin\\gdb.exe",
+            "externalConsole": false,
+            "preLaunchTask": "Build hpf_seq"
+        }
+    ],
+    "inputs": [
+        {
+            "id": "image",
+            "type": "pickString",
+            "description": "Input image",
+            "options": ["data/input/dune.png", "data/input/dune_large.png"],
+            "default": "data/input/dune.png"
+        },
+        {
+            "id": "kernel",
+            "type": "pickString",
+            "description": "Kernel size",
+            "options": ["3", "5", "7", "9", "11"],
+            "default": "3"
+        },
+        {
+            "id": "threads",
+            "type": "promptString",
+            "description": "Number of threads",
+            "default": "8"
+        }
+    ]
+}
