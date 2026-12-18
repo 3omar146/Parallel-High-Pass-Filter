@@ -20,6 +20,24 @@ find_package(OpenMP REQUIRED COMPONENTS CXX)
 add_executable(hpf_omp openmp/main.cpp)
 target_link_libraries(hpf_omp PRIVATE hpf_common OpenMP::OpenMP_CXX)
 
+# Schedule variants for the GUI: hpf_omp_<name> is openmp/main.cpp with only its schedule(...)
+# clause replaced. The copies are generated in the build folder; openmp/main.cpp is not changed.
+foreach(variant IN ITEMS "static|static" "dynamic16|dynamic,16" "dynamic1|dynamic,1" "guided|guided")
+  string(REPLACE "|" ";" parts "${variant}")
+  list(GET parts 0 name)
+  list(GET parts 1 clause)
+  set(copy "${CMAKE_CURRENT_BINARY_DIR}/omp_schedules/hpf_omp_${name}.cpp")
+  add_custom_command(
+    OUTPUT "${copy}"
+    COMMAND "${CMAKE_COMMAND}" "-DIN=${CMAKE_CURRENT_SOURCE_DIR}/openmp/main.cpp" "-DOUT=${copy}"
+            "-DSCHEDULE=${clause}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/omp_schedule.cmake"
+    DEPENDS openmp/main.cpp cmake/omp_schedule.cmake
+    COMMENT "hpf_omp_${name}: openmp/main.cpp with schedule(${clause})"
+  )
+  add_executable(hpf_omp_${name} "${copy}")
+  target_link_libraries(hpf_omp_${name} PRIVATE hpf_common OpenMP::OpenMP_CXX)
+endforeach()
+
 find_package(MPI COMPONENTS CXX)
 if(MPI_CXX_FOUND)
   add_executable(hpf_mpi mpi/main.cpp)

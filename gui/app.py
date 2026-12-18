@@ -59,6 +59,14 @@ BACKENDS = (
 )
 BACKEND_BY_KEY = {b.key: b for b in BACKENDS}
 
+# OpenMP schedules: (key, clause). Each runs build/Release/hpf_omp_<key>.exe, which CMake builds
+# from openmp/main.cpp with only its schedule(...) clause replaced (see cmake/omp_schedule.cmake).
+SCHEDULES = (("static", "static"), ("dynamic16", "dynamic, 16"), ("dynamic1", "dynamic, 1"),
+             ("guided", "guided"))
+SCHEDULE_KEY_BY_CLAUSE = {clause: key for key, clause in SCHEDULES}
+SCHEDULE_CLAUSE = dict(SCHEDULES)
+SCHEDULE_TARGETS = [f"hpf_omp_{key}" for key, _ in SCHEDULES]
+
 
 # ----------------------------------------------------------------------------- toolchain
 
@@ -117,6 +125,20 @@ def backend_state(backend):
         return False, "not built"
     if exe.stat().st_mtime < newest_source_time(backend):
         return True, "out of date, rebuild"
+    return True, ""
+
+
+def schedule_exe(key):
+    return BIN_DIR / f"hpf_omp_{key}.exe"
+
+
+def schedules_state():
+    """Returns (built, note) for the OpenMP schedule variants."""
+    exes = [schedule_exe(key) for key, _ in SCHEDULES]
+    if not all(exe.exists() for exe in exes):
+        return False, "schedules not built"
+    if min(exe.stat().st_mtime for exe in exes) < newest_source_time(BACKEND_BY_KEY["omp"]):
+        return True, "schedules out of date, rebuild"
     return True, ""
 
 
@@ -221,6 +243,7 @@ class App(ctk.CTk):
         self.fit_cache = {}
         self.history = []
         self.states = {}
+        self.schedules = (False, "")
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(1, weight=1)
@@ -361,6 +384,20 @@ class App(ctk.CTk):
         self.workers_entry.grid(row=0, column=1, padx=6)
         self.plus_button = self._secondary_button(stepper, "+", lambda: self.step_workers(1), width=34)
         self.plus_button.grid(row=0, column=2)
+
+        self.schedule_label = ctk.CTkLabel(backend_box, text="Schedule", font=self.font,
+                                           text_color=COLORS["text2"], anchor="w")
+        self.schedule_label.grid(row=3, column=0, sticky="w", pady=(10, 0))
+        self.schedule_menu = ctk.CTkOptionMenu(
+            backend_box, values=[clause for _, clause in SCHEDULES], command=lambda _v: self.update_run_button(),
+            font=self.font_mono, width=142, height=34, corner_radius=6, fg_color=COLORS["field"],
+            button_color=COLORS["field"], button_hover_color=COLORS["field_hover"],
+            text_color=COLORS["text"], text_color_disabled=COLORS["disabled"],
+            dropdown_fg_color=COLORS["field"], dropdown_hover_color=COLORS["selected"],
+            dropdown_text_color=COLORS["text"], dropdown_font=self.font_mono, dynamic_resizing=False,
+        )
+        self.schedule_menu.grid(row=3, column=2, sticky="e", pady=(10, 0))
+        self.schedule_menu.set("static")
         self._separator(content, row=5, column=0, pady=(14, 0))
 
         # Kernel
@@ -436,11 +473,12 @@ class App(ctk.CTk):
         self.runs_view = tk.Frame(panel, bg=COLORS["border"], bd=0)
         self.runs_view.grid_columnconfigure(0, weight=1)
         self.runs_view.grid_rowconfigure(0, weight=1)
-        columns = ("image", "backend", "k", "workers", "time", "speedup")
+        columns = ("image", "backend", "schedule", "k", "workers", "time", "speedup")
         self.table = ttk.Treeview(self.runs_view, columns=columns, show="headings", style="Runs.Treeview",
                                   selectmode="browse")
         for column, heading, width, anchor in (
-            ("image", "Image", 220, "w"), ("backend", "Backend", 130, "w"), ("k", "Kernel", 90, "e"),
+            ("image", "Image", 220, "w"), ("backend", "Backend", 130, "w"), ("schedule", "Schedule", 120, "w"),
+            ("k", "Kernel", 90, "e"),
             ("workers", "Workers", 90, "e"), ("time", "Time (ms)", 120, "e"), ("speedup", "Speedup", 110, "e"),
         ):
             self.table.heading(column, text=heading, anchor=anchor)
@@ -507,6 +545,7 @@ class App(ctk.CTk):
 
     def refresh_backends(self):
         self.states = {b.key: backend_state(b) for b in BACKENDS}
+        self.schedules = schedules_state()
         for backend in BACKENDS:
             runnable, _ = self.states[backend.key]
             self.backend_control.set_enabled(backend.key, runnable)
@@ -534,6 +573,8 @@ class App(ctk.CTk):
     def on_backend(self, key):
         backend = BACKEND_BY_KEY[key]
         notes = [f"{b.label}: {self.states[b.key][1]}" for b in BACKENDS if self.states.get(b.key, (0, ""))[1]]
+        if self.states.get("omp", (False, ""))[0] and self.schedules[1]:
+            notes.append(f"OpenMP: {self.schedules[1]}")
         self.backend_note.configure(text="  ·  ".join(notes))
         uses_workers = bool(backend.workers_label)
         self.workers_label.configure(
@@ -543,6 +584,9 @@ class App(ctk.CTk):
         for widget in (self.minus_button, self.plus_button, self.workers_entry):
             widget.configure(state="normal" if uses_workers else "disabled")
         self.workers_entry.configure(text_color=COLORS["text"] if uses_workers else COLORS["disabled"])
+        uses_schedule = key == "omp" and self.schedules[0]
+        self.schedule_label.configure(text_color=COLORS["text2"] if uses_schedule else COLORS["text3"])
+        self.schedule_menu.configure(state="normal" if uses_schedule else "disabled")
         self.update_run_button()
 
     def step_workers(self, delta):
@@ -557,6 +601,8 @@ class App(ctk.CTk):
     def update_run_button(self):
         key = self.backend_control.value
         runnable = self.states.get(key, (False, ""))[0]
+        if key == "omp":
+            runnable = runnable and self.schedules[0]
         label = BACKEND_BY_KEY[key].label if key else ""
         if self.busy:
             self.run_button.configure(state="disabled")
@@ -815,6 +861,13 @@ class App(ctk.CTk):
                 results[backend.key] = "ok" if code == 0 else "failed"
                 self.events.put(("log", f"-- {backend.label}: {'built' if code == 0 else 'FAILED'}",
                                  "ok" if code == 0 else "error"))
+                if backend.key == "omp" and code == 0:
+                    self.events.put(("status", "Building OpenMP schedules…"))
+                    code = self._stream([cmake, "--build", BUILD_DIR, "--config", "Release",
+                                         "--target", *SCHEDULE_TARGETS])
+                    results["omp_schedules"] = "ok" if code == 0 else "failed"
+                    self.events.put(("log", f"-- OpenMP schedules: {'built' if code == 0 else 'FAILED'}",
+                                     "ok" if code == 0 else "error"))
             self.events.put(("build_done", results, None))
         except OSError as error:
             self.events.put(("build_done", {}, f"Build could not start: {error}"))
@@ -826,7 +879,8 @@ class App(ctk.CTk):
             self.update_build_summary(error, COLORS["error"])
             self.open_log()
             return
-        failed = [BACKEND_BY_KEY[k].label for k, v in results.items() if v == "failed"]
+        failed = [BACKEND_BY_KEY[k].label if k in BACKEND_BY_KEY else "OpenMP schedules"
+                  for k, v in results.items() if v == "failed"]
         if failed:
             self.update_build_summary("Build failed: " + ", ".join(failed) + ". See the log.", COLORS["error"])
             self.open_log()
@@ -841,21 +895,23 @@ class App(ctk.CTk):
         workers = self.worker_count() if backend.workers_label else 1
         if backend.workers_label:
             self.workers.set(str(workers))
+        schedule = self.schedule_menu.get() if backend.key == "omp" else ""
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         suffix = f"_n{workers}" if backend.workers_label else ""
-        output = OUTPUT_DIR / f"{self.input_path.stem}_{backend.key}_k{size}{suffix}.png"
+        name = backend.key + (f"_{SCHEDULE_KEY_BY_CLAUSE[schedule]}" if schedule else "")
+        output = OUTPUT_DIR / f"{self.input_path.stem}_{name}_k{size}{suffix}.png"
         exe = BIN_DIR / f"{backend.target}.exe"
         if backend.key == "seq":
             command = [exe, self.input_path, output, size]
         elif backend.key == "omp":
-            command = [exe, self.input_path, output, size, workers]
+            command = [schedule_exe(SCHEDULE_KEY_BY_CLAUSE[schedule]), self.input_path, output, size, workers]
         else:
             command = [find_mpiexec(), "-n", workers, exe, self.input_path, output, size]
         self.set_busy(True)
         self.run_button.configure(text="Running…")
         self.status_info.configure(text=f"Running {backend.label}, {size}×{size}…", text_color=COLORS["text2"])
         run = {"backend": backend, "k": size, "workers": workers, "output": output,
-               "image": str(self.input_path)}
+               "image": str(self.input_path), "schedule": schedule}
         threading.Thread(target=self._run_worker, args=(command, run), daemon=True).start()
 
     def _run_worker(self, command, run):
@@ -899,7 +955,8 @@ class App(ctk.CTk):
         self.fit_cache.clear()
         kernel = f"{run['k']}×{run['k']}"
         workers = f"{run['workers']} {backend.workers_label.lower()}" if backend.workers_label else ""
-        self.output_label = "  ·  ".join(p for p in ("High-pass", backend.label, kernel, workers) if p)
+        schedule = f"schedule({run['schedule']})" if run["schedule"] else ""
+        self.output_label = "  ·  ".join(p for p in ("High-pass", backend.label, kernel, workers, schedule) if p)
         self.save_button.configure(state="normal")
         self.view_control.set_enabled("wipe", True)
 
@@ -908,7 +965,7 @@ class App(ctk.CTk):
             run["time"] = time_ms
             self.add_history(run)
             speedup = self.speedup_text(run)
-            detail_parts = [backend.label, kernel, workers,
+            detail_parts = [backend.label, kernel, workers, schedule,
                             "baseline" if speedup == "baseline" else f"speedup {speedup}"]
             self.result_time.configure(text=f"{time_ms:.2f} ms", font=self.font_result, text_color=COLORS["text"])
             self.result_detail.configure(text="  ·  ".join(p for p in detail_parts if p))
@@ -922,6 +979,8 @@ class App(ctk.CTk):
         info = f"{w} × {h} px   ·   {backend.label}   ·   {kernel}"
         if workers:
             info += f"   ·   {workers}"
+        if schedule:
+            info += f"   ·   {schedule}"
         self.status_info.configure(text=info, text_color=COLORS["text2"])
         self.status_path.configure(text=str(self.output_path.relative_to(ROOT)))
         self.render()
@@ -933,7 +992,7 @@ class App(ctk.CTk):
         for entry in reversed(self.history):
             workers = entry["workers"] if entry["backend"].workers_label else 1
             self.table.insert("", "end", values=(Path(entry["image"]).name, entry["backend"].label,
-                                                 f"{entry['k']}×{entry['k']}", workers,
+                                                 entry["schedule"] or "—", f"{entry['k']}×{entry['k']}", workers,
                                                  f"{entry['time']:.2f}", self.speedup_text(entry)))
 
     def save_output(self):

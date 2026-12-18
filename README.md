@@ -87,7 +87,8 @@ Larger kernels look further out, so edges come out thicker and stronger, and eac
 
 ```
 Parallel-High-Pass-Filter/
-├── CMakeLists.txt          Build: hpf_common library + hpf_seq, hpf_omp, hpf_mpi
+├── CMakeLists.txt          Build: hpf_common library + hpf_seq, hpf_omp, hpf_mpi, hpf_omp_<schedule>
+├── cmake/omp_schedule.cmake  Makes the schedule copies of openmp/main.cpp (section 8)
 ├── README.md               This file
 ├── run_app.bat / .ps1      Double-click launchers for the desktop GUI
 ├── gui/
@@ -335,6 +336,17 @@ build everything. A target whose `main.cpp` has no `main()` yet fails with `LNK2
 
 Executables are written to `build\Release\`.
 
+**OpenMP schedule variants.** CMake also builds `hpf_omp_static`, `hpf_omp_dynamic16`,
+`hpf_omp_dynamic1` and `hpf_omp_guided`. Each one is a copy of `openmp/main.cpp`, made in
+`build\omp_schedules\` by [cmake/omp_schedule.cmake](cmake/omp_schedule.cmake), with only the
+`schedule(...)` clause replaced by `static`, `dynamic,16`, `dynamic,1` or `guided`.
+`openmp/main.cpp` itself is never changed, and the copies are remade whenever it changes.
+They have the same arguments and output as `hpf_omp`, and the GUI uses them to compare schedules
+(section 13). Build them with:
+```powershell
+cmake --build build --config Release --target hpf_omp_static hpf_omp_dynamic16 hpf_omp_dynamic1 hpf_omp_guided
+```
+
 **Alternative: MinGW-w64 (MSYS2) instead of Visual Studio.** Install CMake and Ninja
 with `pacman -S mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja`, put `C:\msys64\mingw64\bin`
 on PATH, then configure once with the Ninja Multi-Config generator (executables still go to `build\Release\`):
@@ -469,6 +481,7 @@ The window opens maximized.
 1. **Build Release** (toolbar) configures with
    `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` and then builds each backend with
    `cmake --build build --config Release --target <hpf_seq|hpf_omp|hpf_mpi>`.
+   After `hpf_omp` it also builds the four OpenMP schedule variants (section 8).
    Each target is built separately, so one unfinished backend does not stop the others.
    The dot and text next to the button show the result. **Show log** opens the compiler
    output, and the log opens by itself when a build or run fails.
@@ -483,19 +496,27 @@ The window opens maximized.
    If the source changed after the last build, the backend stays enabled and is marked
    "out of date, rebuild". For OpenMP and MPI, set **Threads** / **Processes** with the
    − / + stepper or by typing a number.
+
+   For OpenMP, **Schedule** picks the loop schedule: `static`, `dynamic, 16`, `dynamic, 1` or
+   `guided`. Each choice runs the matching `hpf_omp_<schedule>` executable (section 8).
+   The control is disabled for Sequential and MPI. If the variants have not been built yet,
+   the note under the backend control says "OpenMP: schedules not built"; click **Build Release**.
+   For timing, run each case a few times: a single run can be 10–20% off.
+   Medians are in [report/openmp_scheduling.md](report/openmp_scheduling.md).
 4. **Kernel**: 3×3 to 11×11. The grid shows the exact weights from `makeHighPassKernel`.
    Cells are shaded in the filter's output tones (0 = mid-gray, −1 darker, the center
    lighter), the same scale as the result image.
 5. **Run** runs the selected backend. The output is saved to
-   `data\output\<image>_<backend>_k<K>[_n<workers>].png`.
+   `data\output\<image>_<backend>_k<K>[_n<workers>].png`. For OpenMP the backend part includes
+   the schedule, for example `dune_omp_dynamic16_k3_n8.png`.
 6. **Viewer**:
    - **Side by side** shows input and output next to each other.
    - **Wipe** shows one image: drag anywhere on it, or use ← / →, to slide the divider
      between input and high-pass output.
 
    Images are never scaled up. The caption shows the zoom (100% = real pixels).
-7. **Runs** (under the viewer) lists every run in the session: image, backend, kernel,
-   workers, time, and speedup against the latest Sequential run with the same image and
+7. **Runs** (under the viewer) lists every run in the session: image, backend, schedule
+   (OpenMP only), kernel, workers, time, and speedup against the latest Sequential run with the same image and
    kernel. Use it for the report's timing comparison.
 8. **Status bar**: the last run's time (parsed from the `time=… ms` line the executable
    prints, or `total=… ms` for MPI), resolution, backend, kernel and the output path.
