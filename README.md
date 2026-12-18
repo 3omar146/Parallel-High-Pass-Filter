@@ -278,6 +278,10 @@ Steps:
   scheduling has no run-time overhead. With 4 threads and 608 rows: thread 0 gets rows
   0–151, thread 1 rows 152–303, and so on. If the rows do not divide evenly, some
   threads get one extra row.
+- This holds when all cores run at the same speed. On CPUs with fast and slow cores
+  (for example the i7-13620H used for testing), `schedule(dynamic, 16)` or `guided` was
+  5–20% faster at 4+ threads, because faster cores take more rows. All schedules, with
+  measurements, are compared in [report/openmp_scheduling.md](report/openmp_scheduling.md).
 - The outer loop is parallelized, not the inner one: each thread gets a large chunk of
   work, and the threads are created only once instead of once per row.
 
@@ -413,6 +417,9 @@ Speedup = sequential time / OpenMP time.
   decides the finish time. Memory bandwidth also starts to limit K = 3, which does little
   math per byte read.
 - Larger kernels scale better (K = 7 reaches 6.6×) because each pixel does more computation per byte of memory read.
+
+Schedule comparison (`static`, `dynamic`, `guided`, `collapse(2)`, `simd`) for 1–16 threads and
+K = 3, 5, 7: [report/openmp_scheduling.md](report/openmp_scheduling.md).
 
 For the report, use at least one large image (for example 4000×3000) so the computation
 outweighs the overhead, and compare thread/process counts 1, 2, 4 and 8.
