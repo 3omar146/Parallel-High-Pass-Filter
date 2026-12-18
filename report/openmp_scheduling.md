@@ -24,8 +24,15 @@ Only the OpenMP directive changes:
 
 | | |
 |---|---|
-| CPU | Intel Core i7-13620H: 6 performance cores (with hyper-threading) + 4 efficiency cores = 10 cores, 16 logical processors |
-| OS / power | Windows 11, on AC power, "Turbo" power plan |
+| Laptop | ASUS TUF Gaming F15 (FX507VU) |
+| CPU | Intel Core i7-13620H (13th gen, hybrid): 10 cores, 16 logical processors |
+| Performance cores | 6, with hyper-threading (12 logical processors); 2.4 GHz base, up to 4.9 GHz turbo |
+| Efficiency cores | 4, no hyper-threading (4 logical processors); 1.8 GHz base, up to 3.6 GHz turbo |
+| Cache | L2 9.5 MB in total, L3 24 MB shared |
+| Memory | 16 GB DDR5 (2 × 8 GB, dual channel), running at 5200 MT/s |
+| OS | Windows 11 Home, version 10.0.26300, 64-bit |
+| Power | On AC power, "Turbo" power plan (ASUS Armoury Crate) |
+| GPU | Not used: the filter runs on the CPU only |
 | Compiler | GCC 16.2 (MinGW-w64, MSYS2), `-O3 -DNDEBUG -fopenmp` (the CMake Release flags) |
 | Image | `data/input/dune_large.png`, 4320×2432 (dune.png upscaled 4×) |
 | Timing | Filter loop only, `nowMs()`. Each value is the **median of 9 repetitions** inside one process |
