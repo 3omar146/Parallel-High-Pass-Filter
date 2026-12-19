@@ -1,4 +1,4 @@
-//rows split among threads.
+// OpenMP high-pass filter: rows split among threads.
 #include <omp.h>
 
 #include <exception>

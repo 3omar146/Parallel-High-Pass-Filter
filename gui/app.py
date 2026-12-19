@@ -1,4 +1,4 @@
-"""Desktop GUI that builds the C++ high-pass filter and runs its executables."""
+# Desktop GUI that builds the C++ high-pass filter and runs its executables.
 
 import os
 import queue
@@ -64,7 +64,6 @@ BACKEND_BY_KEY = {b.key: b for b in BACKENDS}
 SCHEDULES = (("static", "static"), ("dynamic16", "dynamic, 16"), ("dynamic1", "dynamic, 1"),
              ("guided", "guided"))
 SCHEDULE_KEY_BY_CLAUSE = {clause: key for key, clause in SCHEDULES}
-SCHEDULE_CLAUSE = dict(SCHEDULES)
 SCHEDULE_TARGETS = [f"hpf_omp_{key}" for key, _ in SCHEDULES]
 
 
@@ -115,7 +114,6 @@ def newest_source_time(backend):
 
 
 def backend_state(backend):
-    """Returns (runnable, note) for a backend."""
     if not has_main(backend):
         return False, "not implemented"
     if backend.key == "mpi" and find_mpiexec() is None:
@@ -133,7 +131,6 @@ def schedule_exe(key):
 
 
 def schedules_state():
-    """Returns (built, note) for the OpenMP schedule variants."""
     exes = [schedule_exe(key) for key, _ in SCHEDULES]
     if not all(exe.exists() for exe in exes):
         return False, "schedules not built"
@@ -142,8 +139,8 @@ def schedules_state():
     return True, ""
 
 
+# Same kernel as makeHighPassKernel in common/kernel.cpp, used only for the preview.
 def high_pass_kernel(size):
-    """Mirror of makeHighPassKernel in common/kernel.cpp, for the preview only."""
     center = size // 2
     weights = [[0] * size for _ in range(size)]
     for i in range(size):
@@ -162,16 +159,14 @@ def parse_time_ms(text):
 
 
 def short_paths(text):
-    """Shortens project paths to relative ones in log lines."""
     return text.replace(str(ROOT) + os.sep, "").replace(str(ROOT), ".")
 
 
 # widgets
 
 
+# Segmented control whose segments can be disabled one by one.
 class Segmented(ctk.CTkFrame):
-    """Segmented control whose segments can be disabled one by one."""
-
     def __init__(self, master, options, command, font):
         super().__init__(master, fg_color=COLORS["field"], border_width=1,
                          border_color=COLORS["border"], corner_radius=6)
@@ -221,7 +216,6 @@ class App(ctk.CTk):
         self.mono_family = "Cascadia Mono" if "Cascadia Mono" in families else "Consolas"
         self.font = ctk.CTkFont(self.ui_family, 14)
         self.font_small = ctk.CTkFont(self.ui_family, 13)
-        self.font_strong = ctk.CTkFont(self.ui_family, 15, "bold")
         self.font_heading = ctk.CTkFont(self.ui_family, 15, "bold")
         self.font_title = ctk.CTkFont(self.ui_family, 16, "bold")
         self.font_mono = ctk.CTkFont(self.mono_family, 13)
@@ -326,7 +320,7 @@ class App(ctk.CTk):
         run_box = ctk.CTkFrame(rail, fg_color="transparent")
         run_box.pack(side="bottom", fill="x")
         self.run_button = ctk.CTkButton(
-            run_box, text="Run", command=self.start_run, font=self.font_strong, height=44,
+            run_box, text="Run", command=self.start_run, font=self.font_heading, height=44,
             corner_radius=6, fg_color=COLORS["accent"], hover_color=COLORS["accent_hover"],
             text_color=COLORS["on_accent"], text_color_disabled="#6E6247",
         )
@@ -449,8 +443,8 @@ class App(ctk.CTk):
         self.canvas.bind("<Left>", lambda _e: self.nudge_wipe(-0.02))
         self.canvas.bind("<Right>", lambda _e: self.nudge_wipe(0.02))
 
+    # Runs table and build log, one shown at a time.
     def _build_bottom_panel(self):
-        """Bottom panel: runs table and build log (one shown at a time)."""
         panel = ctk.CTkFrame(self, fg_color=COLORS["panel"], corner_radius=0, height=220)
         panel.grid(row=2, column=1, sticky="ew")
         panel.grid_propagate(False)
@@ -572,7 +566,7 @@ class App(ctk.CTk):
 
     def on_backend(self, key):
         backend = BACKEND_BY_KEY[key]
-        notes = [f"{b.label}: {self.states[b.key][1]}" for b in BACKENDS if self.states.get(b.key, (0, ""))[1]]
+        notes = [f"{b.label}: {self.states[b.key][1]}" for b in BACKENDS if self.states.get(b.key, (False, ""))[1]]
         if self.states.get("omp", (False, ""))[0] and self.schedules[1]:
             notes.append(f"OpenMP: {self.schedules[1]}")
         self.backend_note.configure(text="  ·  ".join(notes))
@@ -714,8 +708,8 @@ class App(ctk.CTk):
             self.wipe = max(0.0, min(1.0, self.wipe + delta))
             self.render()
 
+    # Scales the image down to fit (never up). Cached per size.
     def fit(self, image, max_w, max_h):
-        """Scales the image down to fit (never up). Cached per size."""
         key = (id(image), max_w, max_h)
         if key not in self.fit_cache:
             if len(self.fit_cache) > 12:

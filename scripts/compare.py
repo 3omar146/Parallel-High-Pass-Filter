@@ -1,10 +1,6 @@
 # Compares two images pixel by pixel.
-"""Usage: python scripts/compare.py <reference.png> <other.png>
-
-Prints the number of differing pixels and the largest difference.
-Exit code: 0 identical, 1 different, 2 error (missing file, different size).
-Needs Pillow (pip install pillow).
-"""
+# Usage: python scripts/compare.py <reference.png> <other.png>
+# Exit code: 0 identical, 1 different, 2 error (missing file, different size). Needs Pillow.
 import sys
 
 from PIL import Image, ImageChops
@@ -12,7 +8,7 @@ from PIL import Image, ImageChops
 
 def load_gray(path):
     with Image.open(path) as image:
-        return image.convert("L") if image.mode != "L" else image.copy()
+        return image.convert("L")
 
 
 def main():

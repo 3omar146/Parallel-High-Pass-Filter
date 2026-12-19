@@ -1,6 +1,5 @@
 # Writes a copy of openmp/main.cpp whose schedule(...) clause is replaced by schedule(${SCHEDULE}).
 # Run as: cmake -DIN=<main.cpp> -DOUT=<copy.cpp> -DSCHEDULE=<clause> -P omp_schedule.cmake
-# openmp/main.cpp itself is never modified.
 
 file(READ "${IN}" source)
 string(REGEX MATCHALL "schedule\\([^)]*\\)" clauses "${source}")

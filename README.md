@@ -175,7 +175,7 @@ also saved to `data\output\bench\results.csv`.
 ## Results
 
 `dune_large.png` (4320x2432), median of 5 runs, filter time only. Intel i7-13620H
-(10 cores, 16 threads), GCC 16.2 (MinGW-w64), `-O2`. Speedup = sequential / OpenMP.
+(10 cores, 16 threads), GCC 16.2 (MinGW-w64), `-O3` (CMake Release). Speedup = sequential / OpenMP.
 
 | K | Sequential | 1 thread | 2 threads | 4 threads | 8 threads | 16 threads |
 |---|---|---|---|---|---|---|
@@ -205,11 +205,11 @@ Setup: Python 3.10+, then `python -m pip install -r gui\requirements.txt`. Start
   stop the rest). **Show log** shows the compiler output.
 - Pick an image (upload or from `data\input\`), a backend, the thread/process count, the
   OpenMP schedule and the kernel size (3 to 11). The kernel grid shows the actual weights.
-- **Run** saves the output to `data\output\<image>_<backend>_k<K>[_n<workers>].png`.
+- **Run** saves the output to `data\output\<image>_<backend>[_<schedule>]_k<K>[_n<workers>].png`.
 - The viewer shows input and output side by side, or as a wipe (drag or use the arrow keys).
 - The runs table lists every run with its time and speedup over the last sequential run
   with the same image and kernel.
-- A backend is greyed out if it isn't built, has no `main()` yet, or (MPI) MS-MPI isn't installed.
+- A backend is grayed out if it isn't built, has no `main()` yet, or (MPI) MS-MPI isn't installed.
 
 ## Third-party code
 
