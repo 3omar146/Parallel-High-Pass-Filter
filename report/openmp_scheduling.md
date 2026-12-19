@@ -1,24 +1,21 @@
-# OpenMP scheduling experiment
+# OpenMP schedule comparison
 
-Which OpenMP loop schedule makes `hpf_omp` fastest, and does the answer depend on the machine?
-Short answer: on this laptop, `dynamic` and `guided` beat `static` by 5–20% at 4 or more threads.
-On a CPU whose cores all run at the same speed, `static` is expected to do as well or better.
-The best schedule depends on the hardware, so re-run this on the machine that matters
-(see [How to reproduce](#how-to-reproduce)).
+We tested which OpenMP schedule is fastest for `hpf_omp`. On our laptop, `dynamic` and `guided`
+were 5-20% faster than `static` at 4 or more threads. At 1-2 threads they were all the same.
 
-## What was compared
+## Variants
 
-Every variant runs the same loop as `openmp/main.cpp` and calls the same `filterPixel`.
-Only the OpenMP directive changes:
+All variants run the same loop as `openmp/main.cpp` with the same `filterPixel`; only the
+directive changes.
 
-| Variant | Directive | How the work is divided |
-|---|---|---|
-| `static` (used in `openmp/main.cpp`) | `parallel for schedule(static)` | Rows split once into equal contiguous blocks, one per thread |
-| `dynamic, 16` | `parallel for schedule(dynamic, 16)` | Threads take 16 rows at a time from a shared queue while running |
-| `dynamic, 1` | `parallel for schedule(dynamic, 1)` | Same, one row at a time |
-| `guided` | `parallel for schedule(guided)` | Queue with big chunks first, shrinking towards the end |
-| `collapse(2)` | `parallel for collapse(2) schedule(static)` | Both loops merged; pixels (not rows) split into equal blocks |
-| `static` + inner `simd` | `static`, plus `omp simd` on the `x` loop | Same split as `static`; asks the compiler to vectorize each row |
+| Variant | Directive |
+|---|---|
+| `static` (what `openmp/main.cpp` uses) | `parallel for schedule(static)` |
+| `dynamic, 16` | `parallel for schedule(dynamic, 16)` |
+| `dynamic, 1` | `parallel for schedule(dynamic, 1)` |
+| `guided` | `parallel for schedule(guided)` |
+| `collapse(2)` | `parallel for collapse(2) schedule(static)` |
+| `static` + inner `simd` | `static`, plus `omp simd` on the `x` loop |
 
 ## Setup
 
@@ -38,10 +35,10 @@ Only the OpenMP directive changes:
 | Timing | Filter loop only, `nowMs()`. Each value is the **median of 9 repetitions** inside one process |
 | Check | Every variant's output was compared with the sequential output: identical in all 126 runs |
 
-Speedup = sequential time / OpenMP time. The fastest variant in each row is in bold.
-Differences under about 5% are within run-to-run noise (other programs used 10–15% of the CPU during the runs).
-
 ## Results
+
+Speedup = sequential time / OpenMP time. Fastest in each row is in bold. Differences under
+about 5% are noise (other programs were using 10-15% of the CPU).
 
 ### K = 3 (sequential: 85.0 ms)
 
@@ -81,56 +78,33 @@ Differences under about 5% are within run-to-run noise (other programs used 10�
 
 ## Findings
 
-1. **1–2 threads: all variants are equal.** The split doesn't matter when each thread has a whole core to itself.
-2. **4+ threads: `dynamic` and `guided` win by about 5–20%** over `static`. The three are within noise of
-   each other. The gap is largest at 6–8 threads (K = 3, 6 threads: 20.5 ms static vs 16.6 ms `dynamic, 16`).
-3. **`collapse(2)` never helps.** 2432 rows are already far more than 16 threads, and each pixel then has
-   to work out its own `x` and `y` again.
-4. **`simd` never helps.** The `clamp` calls and the kernel loop inside `filterPixel` stop the compiler
-   from vectorizing it.
-5. **Scaling flattens after 6 threads** for every variant: about 6.6–7.7× at 16 threads, not 16×.
-   Only 6 of the cores are fast performance cores. The other 4 are slower efficiency cores,
-   and 16 "threads" include hyper-threads, which share a core.
+- At 1-2 threads all variants are about the same.
+- At 4+ threads `dynamic` and `guided` beat `static` by about 5-20%, most at 6-8 threads
+  (K = 3, 6 threads: 20.5 ms static vs 16.6 ms dynamic,16). They are within noise of each other.
+- `collapse(2)` didn't help. 2432 rows is already much more than 16 threads.
+- `simd` didn't help either; the compiler couldn't vectorize `filterPixel` (clamps and the inner kernel loop).
+- Scaling flattens after 6 threads (about 6.6-7.7x at 16 threads).
 
-## Why the best schedule depends on the machine
-
-Every row costs exactly the same work (`width × K²` multiply-adds), so on paper equal blocks are already balanced.
-That makes `static` the best choice **when all cores run at the same speed**: it decides the split once,
-and each thread reads one contiguous block of memory.
-
-This laptop's cores don't run at the same speed. With `static`, a thread on a slow efficiency core gets
-as many rows as a thread on a fast performance core, and the whole loop waits for the slowest thread.
-`dynamic` and `guided` hand out rows while the loop runs, so faster cores simply take more rows.
-Background programs taking a core away for a moment have the same effect, and `dynamic` absorbs that too.
-
-What to expect elsewhere:
-
-| Machine | Expected best |
-|---|---|
-| Hybrid CPU (Intel 12th gen or newer, laptops with P- and E-cores, Apple M-series) | `dynamic` / `guided` |
-| All cores the same (most desktop AMD Ryzen, older Intel, lab servers), otherwise idle | `static`, or a tie |
-| Busy shared machine (other users or programs running) | `dynamic` / `guided` |
-
-`dynamic, 16` is a safe general choice: it was never much slower than `static` here (largest loss:
-2.7 ms, at K = 7 with 2 threads, within noise), and chunks of 16 rows keep the queue overhead small on any machine.
+Every row is the same amount of work, so in theory `static` is already balanced. But this CPU
+has 6 fast performance cores and 4 slower efficiency cores, and 16 threads includes
+hyper-threads. With `static` each thread gets the same number of rows, so the loop waits for
+the slowest core. With `dynamic`/`guided` rows are handed out during the loop, so faster
+cores take more rows. On a CPU where all cores are the same, `static` might do as well, so
+it's worth re-running this on the machine used for the demo.
 
 ## How to reproduce
 
-On the machine you want to test:
-
-1. Run the sequential baseline a few times and keep the median:
+1. Run the sequential version a few times and take the median:
    ```powershell
    build\Release\hpf_seq.exe data\input\dune_large.png data\output\seq.png 5
    ```
-2. Run OpenMP with the current `schedule(static)` for each thread count:
+2. Run OpenMP for each thread count:
    ```powershell
    foreach ($t in 1,2,4,8,16) { build\Release\hpf_omp.exe data\input\dune_large.png data\output\omp.png 5 $t }
    ```
-3. Change the directive in `openmp/main.cpp` (the `#pragma omp parallel for` line) to, for example,
-   `schedule(dynamic, 16)`, rebuild with `cmake --build build --config Release --target hpf_omp`, and repeat step 2.
+3. To try another schedule, use the prebuilt variants (`hpf_omp_dynamic16`, `hpf_omp_dynamic1`,
+   `hpf_omp_guided`) or the GUI's Schedule option, and repeat step 2.
 
-Tips for clean numbers:
-- Plug in the laptop and use the Best performance / Turbo power mode.
-- Run from a terminal window that is in the foreground. Windows 11 power-throttles programs started from
-  background windows: in this experiment that made the same sequential run 50% slower (about 520 ms instead of 350 ms for K = 7).
-- Close heavy programs, run each case several times, and use the median.
+Tips: keep the laptop plugged in with the Turbo/Best performance mode, run from a terminal
+that's in the foreground (Windows throttles background windows; in our runs that made K = 7
+about 520 ms instead of 350 ms), close heavy programs, and use the median of several runs.

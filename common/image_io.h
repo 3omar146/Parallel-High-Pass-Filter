@@ -1,4 +1,4 @@
-// Image struct and PGM image read/write declarations.
+// Image struct and image load/save declarations.
 #pragma once
 
 #include <string>

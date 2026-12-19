@@ -68,7 +68,7 @@ SCHEDULE_CLAUSE = dict(SCHEDULES)
 SCHEDULE_TARGETS = [f"hpf_omp_{key}" for key, _ in SCHEDULES]
 
 
-# ----------------------------------------------------------------------------- toolchain
+# toolchain
 
 
 def find_cmake():
@@ -162,11 +162,11 @@ def parse_time_ms(text):
 
 
 def short_paths(text):
-    """Shows paths inside the project relative to it, so log lines stay readable."""
+    """Shortens project paths to relative ones in log lines."""
     return text.replace(str(ROOT) + os.sep, "").replace(str(ROOT), ".")
 
 
-# ----------------------------------------------------------------------------- widgets
+# widgets
 
 
 class Segmented(ctk.CTkFrame):
@@ -205,7 +205,7 @@ class Segmented(ctk.CTkFrame):
         self.buttons[value].configure(state="normal" if enabled else "disabled")
 
 
-# ----------------------------------------------------------------------------- app
+# app
 
 
 class App(ctk.CTk):
@@ -263,7 +263,7 @@ class App(ctk.CTk):
         self.after_cancel(self.poll_id)
         super().destroy()
 
-    # -- layout --------------------------------------------------------------
+    # layout
 
     def _separator(self, master, **grid):
         line = ctk.CTkFrame(master, height=1, fg_color=COLORS["border"], corner_radius=0)
@@ -322,7 +322,7 @@ class App(ctk.CTk):
         rail.grid(row=1, column=0, rowspan=2, sticky="nsew")
         rail.pack_propagate(False)
 
-        # Run is packed first at the bottom, so it keeps its place whatever the content above needs.
+        # Pack Run first so it stays at the bottom
         run_box = ctk.CTkFrame(rail, fg_color="transparent")
         run_box.pack(side="bottom", fill="x")
         self.run_button = ctk.CTkButton(
@@ -425,7 +425,7 @@ class App(ctk.CTk):
         ctk.CTkFrame(viewer, width=1, fg_color=COLORS["border"], corner_radius=0).place(
             x=0, y=0, relheight=1)
 
-        # The latest time is the headline result of the window.
+        # Time of the last run
         header = ctk.CTkFrame(viewer, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=24, pady=(14, 0))
         header.grid_columnconfigure(2, weight=1)
@@ -450,7 +450,7 @@ class App(ctk.CTk):
         self.canvas.bind("<Right>", lambda _e: self.nudge_wipe(0.02))
 
     def _build_bottom_panel(self):
-        """Runs and the build log share one panel, so opening the log never shrinks the viewer."""
+        """Bottom panel: runs table and build log (one shown at a time)."""
         panel = ctk.CTkFrame(self, fg_color=COLORS["panel"], corner_radius=0, height=220)
         panel.grid(row=2, column=1, sticky="ew")
         panel.grid_propagate(False)
@@ -541,7 +541,7 @@ class App(ctk.CTk):
         self.bind("<Control-Key-2>", lambda _e: self.output_image is not None
                   and self.view_control.set("wipe", notify=True))
 
-    # -- backends and images -------------------------------------------------
+    # backends and images
 
     def refresh_backends(self):
         self.states = {b.key: backend_state(b) for b in BACKENDS}
@@ -647,7 +647,7 @@ class App(ctk.CTk):
         self.clear_output()
         w, h = self.input_image.size
         self.image_size.configure(text=f"{w} × {h} px")
-        self.title(f"High-Pass Filter — {path.name}")
+        self.title(f"High-Pass Filter - {path.name}")
         self.update_run_button()
         self.render()
 
@@ -660,7 +660,7 @@ class App(ctk.CTk):
         if self.view_mode == "wipe":
             self.view_control.set("side", notify=True)
 
-    # -- kernel preview -------------------------------------------------------
+    # kernel preview
 
     def on_kernel(self, _size):
         self.draw_kernel()
@@ -693,7 +693,7 @@ class App(ctk.CTk):
                                    font=(self.mono_family, -font_px))
         self.kernel_caption.configure(text=f"Center {4 * (size // 2)}, arms −1, sum 0. Shaded in output tones.")
 
-    # -- viewer --------------------------------------------------------------
+    # viewer
 
     def on_view(self, mode):
         self.view_mode = mode
@@ -715,7 +715,7 @@ class App(ctk.CTk):
             self.render()
 
     def fit(self, image, max_w, max_h):
-        """Scales down to fit (never up, so pixels stay 1:1 when they fit); cached per size."""
+        """Scales the image down to fit (never up). Cached per size."""
         key = (id(image), max_w, max_h)
         if key not in self.fit_cache:
             if len(self.fit_cache) > 12:
@@ -808,7 +808,7 @@ class App(ctk.CTk):
         self._caption(x_left, y0 - 8 * s, f"{name}  ·  {scale:.0%}")
         self._caption(x_right, y0 - 8 * s, self.output_label)
 
-    # -- build ---------------------------------------------------------------
+    # build
 
     def set_busy(self, busy):
         self.busy = busy
@@ -885,7 +885,7 @@ class App(ctk.CTk):
             self.update_build_summary("Build failed: " + ", ".join(failed) + ". See the log.", COLORS["error"])
             self.open_log()
 
-    # -- run -----------------------------------------------------------------
+    # run
 
     def start_run(self):
         backend = BACKEND_BY_KEY[self.backend_control.value]
@@ -936,7 +936,7 @@ class App(ctk.CTk):
             return "baseline"
         base = next((r["time"] for r in reversed(self.history)
                      if r["backend"].key == "seq" and r["k"] == entry["k"] and r["image"] == entry["image"]), None)
-        return f"{base / entry['time']:.2f}×" if base else "—"
+        return f"{base / entry['time']:.2f}×" if base else "-"
 
     def finish_run(self, run, time_ms, error):
         self.set_busy(False)
@@ -970,7 +970,7 @@ class App(ctk.CTk):
             self.result_time.configure(text=f"{time_ms:.2f} ms", font=self.font_result, text_color=COLORS["text"])
             self.result_detail.configure(text="  ·  ".join(p for p in detail_parts if p))
             self.status_time.configure(text=f"{time_ms:.2f} ms", text_color=COLORS["text"])
-            self.title(f"High-Pass Filter — {self.input_path.name} · {backend.label} · {time_ms:.2f} ms")
+            self.title(f"High-Pass Filter - {self.input_path.name} - {backend.label} - {time_ms:.2f} ms")
         else:
             self.result_time.configure(text="No time printed", font=self.font_result_detail,
                                        text_color=COLORS["text3"])
@@ -992,7 +992,7 @@ class App(ctk.CTk):
         for entry in reversed(self.history):
             workers = entry["workers"] if entry["backend"].workers_label else 1
             self.table.insert("", "end", values=(Path(entry["image"]).name, entry["backend"].label,
-                                                 entry["schedule"] or "—", f"{entry['k']}×{entry['k']}", workers,
+                                                 entry["schedule"] or "-", f"{entry['k']}×{entry['k']}", workers,
                                                  f"{entry['time']:.2f}", self.speedup_text(entry)))
 
     def save_output(self):
@@ -1010,7 +1010,7 @@ class App(ctk.CTk):
         except (OSError, ValueError) as error:
             self.show_error(f"Could not save: {error}")
 
-    # -- bottom panel, log and events -----------------------------------------
+    # bottom panel, log and events
 
     def show_panel(self, which):
         if which == "log":

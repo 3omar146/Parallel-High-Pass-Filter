@@ -11,7 +11,7 @@ using namespace std;
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        cout << "usage: hpf_seq <input.pgm> <output.pgm> [kernel_size]" << endl;
+        cout << "usage: hpf_seq <input image> <output.png> [kernel_size]" << endl;
         return 1;
     }
 

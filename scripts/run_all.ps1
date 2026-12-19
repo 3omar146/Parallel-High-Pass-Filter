@@ -1,20 +1,7 @@
 # Runs all three implementations over several kernel sizes and worker counts and compares outputs.
-<#
-.SYNOPSIS
-Benchmarks hpf_seq, hpf_omp and hpf_mpi and checks every output against the hpf_seq output.
-
-.DESCRIPTION
-For each kernel size: runs hpf_seq, then hpf_omp with each thread count and hpf_mpi with each
-process count (mpiexec -n). Each configuration runs -Repeats times; the median time is kept.
-Every output is checked with scripts\compare.py against the sequential output.
-Prints a table and writes it to <OutDir>\results.csv. MPI is skipped if hpf_mpi or mpiexec is missing.
-
-.EXAMPLE
-scripts\run_all.ps1 -Image data\input\dune_large.png
-
-.EXAMPLE
-scripts\run_all.ps1 -Image data\input\dune.png -Kernels 3 -Workers 1,2,3,4 -Repeats 5
-#>
+# Usage: scripts\run_all.ps1 -Image data\input\dune_large.png [-Kernels 3,5,7] [-Workers 1,2,4,8] [-Repeats 3]
+# Each config runs -Repeats times and the median is kept. Outputs are checked against hpf_seq with compare.py.
+# Results go to <OutDir>\results.csv. MPI is skipped if hpf_mpi or mpiexec is missing.
 param(
     [Parameter(Mandatory = $true)][string]$Image,
     [string[]]$Kernels = @("3", "5", "7"),
