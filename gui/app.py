@@ -18,6 +18,7 @@ from PIL import Image, ImageTk
 ROOT = Path(__file__).resolve().parent.parent
 BUILD_DIR = ROOT / "build"
 BIN_DIR = BUILD_DIR / "Release"
+PREBUILT_DIR = ROOT / "bin"  # shipped Windows x64 executables, used until the project is built
 INPUT_DIR = ROOT / "data" / "input"
 OUTPUT_DIR = ROOT / "data" / "output"
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".bmp")
@@ -59,7 +60,7 @@ BACKENDS = (
 )
 BACKEND_BY_KEY = {b.key: b for b in BACKENDS}
 
-# OpenMP schedules: (key, clause). Each runs build/Release/hpf_omp_<key>.exe, which CMake builds
+# OpenMP schedules: (key, clause). Each runs hpf_omp_<key>.exe, which CMake builds
 # from openmp/main.cpp with only its schedule(...) clause replaced (see cmake/omp_schedule.cmake).
 SCHEDULES = (("static", "static"), ("dynamic16", "dynamic, 16"), ("dynamic1", "dynamic, 1"),
              ("guided", "guided"))
@@ -113,28 +114,38 @@ def newest_source_time(backend):
     return max(p.stat().st_mtime for p in paths if p.exists())
 
 
+def exe_path(target):
+    built = BIN_DIR / f"{target}.exe"
+    return built if built.exists() else PREBUILT_DIR / f"{target}.exe"
+
+
+def is_stale(exe, backend):
+    # Only a local build is compared with the sources; the prebuilt copies are not.
+    return exe.parent == BIN_DIR and exe.stat().st_mtime < newest_source_time(backend)
+
+
 def backend_state(backend):
     if not has_main(backend):
         return False, "not implemented"
     if backend.key == "mpi" and find_mpiexec() is None:
         return False, "MS-MPI not installed"
-    exe = BIN_DIR / f"{backend.target}.exe"
+    exe = exe_path(backend.target)
     if not exe.exists():
         return False, "not built"
-    if exe.stat().st_mtime < newest_source_time(backend):
+    if is_stale(exe, backend):
         return True, "out of date, rebuild"
     return True, ""
 
 
 def schedule_exe(key):
-    return BIN_DIR / f"hpf_omp_{key}.exe"
+    return exe_path(f"hpf_omp_{key}")
 
 
 def schedules_state():
     exes = [schedule_exe(key) for key, _ in SCHEDULES]
     if not all(exe.exists() for exe in exes):
         return False, "schedules not built"
-    if min(exe.stat().st_mtime for exe in exes) < newest_source_time(BACKEND_BY_KEY["omp"]):
+    if any(is_stale(exe, BACKEND_BY_KEY["omp"]) for exe in exes):
         return True, "schedules out of date, rebuild"
     return True, ""
 
@@ -894,7 +905,7 @@ class App(ctk.CTk):
         suffix = f"_n{workers}" if backend.workers_label else ""
         name = backend.key + (f"_{SCHEDULE_KEY_BY_CLAUSE[schedule]}" if schedule else "")
         output = OUTPUT_DIR / f"{self.input_path.stem}_{name}_k{size}{suffix}.png"
-        exe = BIN_DIR / f"{backend.target}.exe"
+        exe = exe_path(backend.target)
         if backend.key == "seq":
             command = [exe, self.input_path, output, size]
         elif backend.key == "omp":

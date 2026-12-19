@@ -33,8 +33,8 @@
             "id": "image",
             "type": "pickString",
             "description": "Input image",
-            "options": ["data/input/dune.png", "data/input/dune_large.png"],
-            "default": "data/input/dune.png"
+            "options": ["data/input/godzilla.jpg", "data/input/dune_large.png"],
+            "default": "data/input/godzilla.jpg"
         },
         {
             "id": "kernel",

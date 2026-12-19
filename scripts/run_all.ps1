@@ -81,6 +81,11 @@ $buildPath = Resolve-FromRoot $BuildDir
 $outPath = Resolve-FromRoot $OutDir
 New-Item -ItemType Directory -Force -Path $outPath | Out-Null
 
+# Without a local build, use the prebuilt executables shipped in bin\.
+if (-not $PSBoundParameters.ContainsKey("BuildDir") -and -not (Find-Exe $buildPath "hpf_seq")) {
+    $buildPath = Join-Path $root "bin"
+}
+
 $seqExe = Find-Exe $buildPath "hpf_seq"
 $ompExe = Find-Exe $buildPath "hpf_omp"
 $mpiExe = Find-Exe $buildPath "hpf_mpi"

@@ -9,6 +9,71 @@ implemented three times so the run times can be compared:
 
 Bonus: any odd kernel size works (3x3, 5x5, 7x7, ...), not just 3x3.
 
+## Quick start (running the submitted zip)
+
+Nothing has to be compiled. The zip already contains Windows executables in `bin\`.
+
+### Requirements
+
+| What | Needed for | Notes |
+|---|---|---|
+| Windows 10/11, 64-bit | everything | the programs in `bin\` are x64 Windows builds |
+| Python 3.10 or newer | the GUI | from https://www.python.org/downloads/ - tick **"Add python.exe to PATH"** during setup. The launcher also finds the `py` launcher if Python isn't on PATH. |
+| Internet, first run only | the GUI | to install `customtkinter` and `pillow` (listed in `gui\requirements.txt`) |
+| MS-MPI runtime (`msmpisetup.exe`) | the MPI backend only | from https://learn.microsoft.com/message-passing-interface/microsoft-mpi. Without it the GUI grays out MPI; Sequential and OpenMP still work. |
+
+Visual Studio, CMake and the Visual C++ Redistributable are **not** needed to run the project.
+
+### Steps
+
+1. Extract the zip to any folder (paths with spaces are fine).
+2. Double-click `run_app.bat`.
+   - First run: a console window installs the two Python packages, then the GUI opens.
+   - Later runs: the GUI opens straight away.
+3. In the GUI: pick an image from `data\input\` (or **Upload Image...**), a backend
+   (Sequential / OpenMP / MPI), the thread or process count, the OpenMP schedule and the kernel
+   size, then press **Run**.
+4. The output is shown next to the input and saved in `data\output\`. Every run is added to the
+   runs table with its time and its speedup over the sequential run on the same image and kernel.
+
+`run_app.ps1` does the same from PowerShell (`.\run_app.ps1`).
+
+### What is in `bin\`
+
+| File | What it is |
+|---|---|
+| `hpf_seq.exe` | sequential version |
+| `hpf_omp.exe` | OpenMP version (`schedule(static)`) |
+| `hpf_omp_static.exe`, `hpf_omp_dynamic16.exe`, `hpf_omp_dynamic1.exe`, `hpf_omp_guided.exe` | OpenMP with the other schedules, used by the GUI's Schedule menu |
+| `hpf_mpi.exe` | MPI version |
+| `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` | Visual C++ runtime the programs need |
+| `libomp140.x86_64.dll` | OpenMP runtime used by the OpenMP programs |
+
+They are a Release build of this source (MSVC 19.51, `/O2`, OpenMP LLVM runtime), made with
+the commands in [Building](#building-windows). The DLLs sit next to the programs, so Windows
+loads them from `bin\` and nothing has to be installed.
+
+If the project is built locally (**Build Release** in the GUI, or CMake), the GUI and
+`run_all.ps1` use `build\Release\` instead and ignore `bin\`.
+
+### If something goes wrong
+
+- **"Python 3 was not found"**: install Python (see above) with "Add python.exe to PATH" ticked,
+  then double-click `run_app.bat` again.
+- **"Could not install the packages"**: no internet, or pip is blocked. Run
+  `python -m pip install -r gui\requirements.txt` by hand and read the error.
+- **Windows asks whether to run the file** (the zip came from the internet): choose **Run**, or
+  right-click the zip > Properties > **Unblock** before extracting.
+- **MPI is grayed out**: MS-MPI isn't installed. Install `msmpisetup.exe` and restart the GUI.
+
+### Updating `bin\` after changing the code
+
+Build Release (see [Building](#building-windows)), then copy the programs over:
+
+```powershell
+Copy-Item build\Release\hpf_*.exe bin\
+```
+
 ## The filter
 
 Kernel from the project spec:
@@ -55,6 +120,7 @@ scripts/
   compare.py     compares two images pixel by pixel
   run_all.ps1    runs all versions over several kernel sizes / worker counts and checks the outputs
 gui/app.py       desktop GUI for building and running (see below)
+bin/             prebuilt Windows x64 executables (Release build of this code) + runtime DLLs
 cmake/           omp_schedule.cmake, used to build the OpenMP schedule variants
 data/input/      input images
 data/output/     results (not in git)
@@ -128,7 +194,8 @@ $cmake = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Comm
 & $cmake --build build --config Release
 ```
 
-Executables end up in `build\Release\`.
+Executables end up in `build\Release\`. Without a build, use the prebuilt copies in `bin\`
+instead (same commands with `bin\` in place of `build\Release\`).
 
 CMake also builds `hpf_omp_static`, `hpf_omp_dynamic16`, `hpf_omp_dynamic1` and
 `hpf_omp_guided`. They are copies of `openmp/main.cpp` with only the `schedule(...)` clause
@@ -143,9 +210,9 @@ as above. That folder has to stay on PATH when running the programs (they need i
 Put images in `data\input\` (JPG, PNG or BMP; WebP isn't supported, convert it to PNG first).
 
 ```powershell
-build\Release\hpf_seq.exe data\input\dune.png data\output\seq.png 3
-build\Release\hpf_omp.exe data\input\dune.png data\output\omp.png 3 8
-mpiexec -n 4 build\Release\hpf_mpi.exe data\input\dune.png data\output\mpi.png 3
+build\Release\hpf_seq.exe data\input\godzilla.jpg data\output\seq.png 3
+build\Release\hpf_omp.exe data\input\godzilla.jpg data\output\omp.png 3 8
+mpiexec -n 4 build\Release\hpf_mpi.exe data\input\godzilla.jpg data\output\mpi.png 3
 python scripts\compare.py data\output\seq.png data\output\omp.png
 ```
 
@@ -156,7 +223,7 @@ To benchmark everything and check every output against the sequential one:
 
 ```powershell
 scripts\run_all.ps1 -Image data\input\dune_large.png
-scripts\run_all.ps1 -Image data\input\dune.png -Kernels 3,5 -Workers 1,2,4 -Repeats 5
+scripts\run_all.ps1 -Image data\input\godzilla.jpg -Kernels 3,5 -Workers 1,2,4 -Repeats 5
 ```
 
 Defaults are kernels 3,5,7, workers 1,2,4,8 and 3 repeats (the median is kept). Results are
@@ -198,8 +265,10 @@ MPI times can be added with `run_all.ps1` (see above).
 executables, so everything can be done without the command line. It doesn't do any filtering
 itself.
 
-Setup: Python 3.10+, then `python -m pip install -r gui\requirements.txt`. Start it with
-`run_app.bat` (double-click), `.\run_app.ps1` or `python gui\app.py`.
+Start it with `run_app.bat` (double-click) or `.\run_app.ps1`; both install the packages in
+`gui\requirements.txt` if they are missing. `python gui\app.py` also works once they are installed.
+The GUI runs the executables in `build\Release\` and falls back to `bin\` when the project
+hasn't been built.
 
 - **Build Release** configures and builds each target separately (so a broken one doesn't
   stop the rest). **Show log** shows the compiler output.
@@ -209,7 +278,8 @@ Setup: Python 3.10+, then `python -m pip install -r gui\requirements.txt`. Start
 - The viewer shows input and output side by side, or as a wipe (drag or use the arrow keys).
 - The runs table lists every run with its time and speedup over the last sequential run
   with the same image and kernel.
-- A backend is grayed out if it isn't built, has no `main()` yet, or (MPI) MS-MPI isn't installed.
+- A backend is grayed out if it has no executable in `build\Release\` or `bin\`, has no `main()` yet,
+  or (MPI) MS-MPI isn't installed.
 
 ## Third-party code
 
