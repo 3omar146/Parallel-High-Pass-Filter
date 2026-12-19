@@ -7,7 +7,7 @@ high-pass convolution filter. It is written three ways, so their run times can b
 |---|---|---|
 | Sequential | `hpf_seq` | Done |
 | OpenMP (shared-memory threads) | `hpf_omp` | Done |
-| MPI (distributed processes) | `hpf_mpi` | Not started |
+| MPI (distributed processes) | `hpf_mpi` | Done |
 
 Bonus: the kernel size is dynamic (any odd size: 3×3, 5×5, 7×7, ...), not fixed at 3×3.
 
@@ -105,8 +105,8 @@ Parallel-High-Pass-Filter/
 ├── openmp/main.cpp         OpenMP version (hpf_omp)
 ├── mpi/main.cpp            MPI version (hpf_mpi)
 ├── scripts/
-│   ├── compare.py          Compare two output images pixel by pixel (to be written)
-│   └── run_all.ps1         Benchmark all versions (to be written)
+│   ├── compare.py          Compare two output images pixel by pixel (section 10)
+│   └── run_all.ps1         Benchmark all versions and check every output (section 11)
 ├── data/
 │   ├── input/              Put input images here
 │   └── output/             Results are written here (ignored by git)
@@ -183,10 +183,13 @@ Computes one output pixel:
 
 `firstRow` is the global row number of `src[0]`:
 - **Sequential / OpenMP:** `src` is the whole image, so `firstRow = 0`.
-- **MPI:** each process holds only its block of rows plus a few extra rows above and
-  below (halo rows), so `firstRow` is the global index of the first row it holds.
-  `y` stays a global row number, and the function subtracts `firstRow` to find the row in
-  the local buffer. That keeps the borders identical to the sequential version.
+- **Row-block split (any version that gives a process only part of the image):** the
+  process would hold its block of rows plus a few extra rows above and below (halo rows),
+  so `firstRow` is the global index of the first row it holds. `y` stays a global row
+  number, and the function subtracts `firstRow` to find the row in the local buffer. That
+  keeps the borders identical to the sequential version. The current MPI version does not
+  split by rows (section 6); it calls `filterPixel` with `firstRow = 0` only when it runs
+  with one process.
 
 It is `inline` because it is defined in a header included by several `.cpp` files.
 
@@ -302,7 +305,64 @@ sequential output for every kernel size and thread count.
 
 ## 6. MPI implementation (`mpi/main.cpp`)
 
-_Not implemented yet. This section will be filled in when the MPI version is done._
+A **master/worker** design that hands out work **one pixel at a time**. Rank 0 is the
+master: it owns the image and does all file I/O. Every other rank is a worker.
+
+```
+mpiexec -n <procs> hpf_mpi <input image> <output.png> [kernel_size]
+```
+
+Steps:
+1. **Start.** `MPI_Init`, then every rank reads its `rank` and the process count `size`.
+   Every rank parses the arguments and builds the kernel itself. A bad kernel size prints
+   `error: ...` on rank 0, and all ranks exit with code 1.
+2. **Load.** Rank 0 loads the image. If that fails it prints `error: cannot load <path>` and
+   calls `MPI_Abort`, which stops every rank.
+3. **One process (`-n 1`).** There are no workers, so rank 0 runs the sequential double loop
+   with `filterPixel` itself.
+4. **Two or more processes (timed on rank 0).** For every pixel, row by row:
+   - Rank 0 collects the `2K − 1` input values the cross-shaped kernel needs: the pixel
+     itself, the `K − 1` pixels above and below it in its column, and the `K − 1` pixels to
+     its left and right in its row. Coordinates are clamped into the image (border replication).
+   - It sends them to worker `(pixelIndex % (size − 1)) + 1` with `MPI_Send` (round-robin), and
+     posts an `MPI_Irecv` for the 1-byte result straight into the output image.
+   - After the last pixel of each row it waits for that row's results with `MPI_Waitall`.
+5. **Workers** loop on `MPI_Recv(..., MPI_ANY_TAG, ...)`. For a work message they compute
+   `sum = 4r × center − (sum of the 2K − 2 neighbors)` and send back `clamp(sum + 128, 0, 255)`.
+   An empty message with tag `TAG_DONE` ends the loop; rank 0 sends one to every worker at the end.
+6. **Save and report.** Rank 0 saves the image and prints:
+   ```
+   mpi 1080x608 K=3 procs=4 time=114.096 ms
+   ```
+7. `MPI_Finalize` on every rank.
+
+### Why the results land in the right place
+
+A worker gets several pixels of a row before rank 0 waits for any of them. MPI's
+non-overtaking rule keeps messages between the same two processes, with the same tag, in
+the order they were sent. Each worker answers its pixels in the order it received them,
+and rank 0 posted the matching `MPI_Irecv`s in that same order. So every result is
+written to the right pixel. The output was checked against `hpf_seq` (section 10).
+
+### What the timing shows
+
+- `time=` is measured on rank 0 with `nowMs()`, from just before the first pixel is sent until
+  every worker has been told to stop. It includes all communication and excludes image
+  load and save. There is no separate scatter/compute/gather breakdown.
+- Each pixel costs two messages (2K − 1 bytes out, 1 byte back), while the work per pixel
+  is only `2K − 1` additions. The time therefore goes almost entirely into messaging, and with
+  2 or more processes the MPI version is **slower than the sequential one** (section 11).
+  With `-n 1` it matches the sequential time, because no messages are sent.
+- With `n` processes only `n − 1` of them filter: rank 0 only sends and receives.
+
+### Differences from the shared design
+
+- The workers compute the sum themselves instead of calling `filterPixel`. The result is
+  the same only because the kernel is the cross shape from `makeHighPassKernel` (`-1` on the
+  center row and column, `4r` in the middle). A kernel of another shape would need the worker code changed too.
+- The work is split by pixels, not by blocks of rows with halo rows. The row-block design
+  is the usual way to cut the message count: one `MPI_Scatterv`/`MPI_Gatherv` per run
+  instead of two messages per pixel.
 
 ---
 
@@ -377,6 +437,9 @@ nothing.
    ```powershell
    build\Release\hpf_omp.exe data\input\dune.png data\output\omp_k3.png 3 8
    ```
+   ```powershell
+   mpiexec -n 4 build\Release\hpf_mpi.exe data\input\dune.png data\output\mpi_k3.png 3
+   ```
 3. Open the result:
    ```powershell
    start data\output\seq_k3.png
@@ -388,7 +451,7 @@ nothing.
 |---|---|
 | `hpf_seq` | `<input> <output.png> [kernel_size=3]` |
 | `hpf_omp` | `<input> <output.png> [kernel_size=3] [threads=all cores]` |
-| `hpf_mpi` | `mpiexec -n <procs> hpf_mpi <input> <output.png> [kernel_size=3]` (planned) |
+| `hpf_mpi` | `mpiexec -n <procs> hpf_mpi <input> <output.png> [kernel_size=3]` |
 
 The number of threads/processes and the image size are not hard-coded, as the project requires.
 
@@ -519,7 +582,7 @@ The window opens maximized.
    (OpenMP only), kernel, workers, time, and speedup against the latest Sequential run with the same image and
    kernel. Use it for the report's timing comparison.
 8. **Status bar**: the last run's time (parsed from the `time=… ms` line the executable
-   prints, or `total=… ms` for MPI), resolution, backend, kernel and the output path.
+   prints, or `total=… ms` if a version prints that), resolution, backend, kernel and the output path.
    **Save Output…** (toolbar) exports the current result anywhere as PNG, JPG or BMP.
 
 ### Troubleshooting
